@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>보행 보조 시스템 - 횡단보도 감지</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        body { margin: 0; text-align: center; background: #111; color: white; font-family: sans-serif; overflow: hidden; }
+        #webcam-container { width: 100%; height: 70vh; background: #000; display: flex; justify-content: center; align-items: center; }
+        canvas { width: 100% !important; height: auto !important; max-height: 100%; }
+        #info { height: 30vh; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: bold; background: #222; border-top: 5px solid #444; padding: 20px; word-break: keep-all; }
+    </style>
+</head>
+<body>
+    <div id="webcam-container"></div>
+    <div id="info">시스템 초기화 중...</div>
+
+    <script>
+        // 1. [중요] Teachable Machine에서 받은 링크를 아래 따옴표 안에 넣으세요.
+        // 주소 끝에 반드시 / 가 있어야 합니다.
+        const URL = "https://teachablemachine.withgoogle.com/models/e3PvdLj2-/";
+
+        let model, webcam, maxPredictions;
+        let lastMsg = "";
+
+        async function init() {
+            try {
+                // 모델 파일 경로 설정
+                const modelURL = URL + "model.json";
+                const metadataURL = URL + "metadata.json";
+
+                // 모델 로딩 시도
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // 카메라 설정 (후면 카메라 우선)
+                const flip = false; 
+                webcam = new tmImage.Webcam(window.innerWidth, window.innerHeight * 0.7, flip); 
+                await webcam.setup({ facingMode: "environment" }); 
+                await webcam.play();
+                
+                document.getElementById("webcam-container").appendChild(webcam.canvas);
+                
+                // 감지 루프 시작
+                window.requestAnimationFrame(loop);
+                
+                document.getElementById("info").innerText = "감지 준비 완료";
+                speak("시스템이 준비되었습니다.");
+            } catch (e) {
+                console.error(e);
+                // 화면에 에러 내용을 직접 출력해서 원인을 파악합니다.
+                document.getElementById("info").innerText = "오류 발생: " + e.message;
+            }
+        }
+
+        async function loop() {
+            webcam.update(); 
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const prediction = await model.predict(webcam.canvas);
+            
+            // 가장 높은 확률의 클래스 찾기
+            let topResult = { className: "", probability: 0 };
+            for (let i = 0; i < maxPredictions; i++) {
+                if (prediction[i].probability > topResult.probability) {
+                    topResult = prediction[i];
+                }
+            }
+
+            let currentMsg = "길을 탐색 중입니다.";
+
+            // 확률이 80%(0.8) 이상일 때만 결과 출력
+            if (topResult.probability > 0.8) {
+                // Teachable Machine에서 설정한 클래스 이름과 정확히 일치해야 합니다.
+                if (topResult.className === "crosswalk") {
+                    currentMsg = "전방에 횡단보도가 있습니다.";
+                } else if (topResult.className === "background") {
+                    currentMsg = "안전한 보도입니다.";
+                }
+            }
+
+            // 메시지가 변할 때만 화면 업데이트 및 음성 출력
+            if (currentMsg !== "" && currentMsg !== lastMsg) {
+                document.getElementById("info").innerText = currentMsg;
+                speak(currentMsg);
+                lastMsg = currentMsg;
+            }
+        }
+
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ko-KR';
+            utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // 페이지 로드 시 바로 실행
+        init();
+    </script>
+</body>
+</html>
